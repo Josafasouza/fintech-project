@@ -1,0 +1,26 @@
+# .github/workflows/frontend-cicd.yml
+name: CI/CD - Fintech App (React)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'fintech-app/**'
+
+jobs:
+  build_and_deploy:
+    name: Build and Deploy Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: 'Checkout Repository'
+        uses: actions/checkout@v4
+      - name: 'Build And Deploy'
+        id: builddeploy
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          action: "upload"
+          app_location: "fintech-app"
+          api_location: ""
+          output_location: "dist"

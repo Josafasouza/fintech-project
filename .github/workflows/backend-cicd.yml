@@ -1,0 +1,81 @@
+# .github/workflows/backend-cicd.yml
+
+name: CI/CD - Fintech API (.NET)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/**'
+
+env:
+  AZURE_RESOURCE_GROUP: fintechappprod-rg
+  ACR_NAME: fintechappprod
+  CONTAINER_APP_NAME: fintechappprod-api
+  DOCKERFILE_PATH: './src/Presentation/MyApi.Api/Dockerfile'
+
+jobs:
+  build_and_deploy:
+    name: Build and Deploy API
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: 'Checkout Repository'
+      uses: actions/checkout@v4
+
+    - name: 'Login to Azure'
+      uses: azure/login@v1
+      with:
+        creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+    - name: 'Login to ACR'
+      uses: azure/docker-login@v1
+      with:
+        login-server: ${{ env.ACR_NAME }}.azurecr.io
+        username: ${{ secrets.ACR_USERNAME }}
+        password: ${{ secrets.ACR_PASSWORD }}
+
+    # ==================================================================
+    # PASSO NOVO: Criar o Dockerfile dinamicamente
+    # ==================================================================
+    - name: 'Create Dockerfile'
+      run: |
+        cat <<EOF > ${{ env.DOCKERFILE_PATH }}
+        # Estágio 1: Build
+        FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build-env
+        WORKDIR /app
+
+        # Copia os arquivos .csproj e a solution primeiro para otimizar o cache do Docker
+        COPY *.sln .
+        COPY src/Presentation/MyApi.Api/*.csproj ./src/Presentation/MyApi.Api/
+        # Descomente e adicione os COPYs para os outros projetos quando você criá-los
+        # COPY src/Core/MyApi.Domain/*.csproj ./src/Core/MyApi.Domain/
+        # COPY src/Core/MyApi.Application/*.csproj ./src/Core/MyApi.Application/
+        # COPY src/Infrastructure/*.csproj ./src/Infrastructure/
+        RUN dotnet restore
+
+        # Copia todo o código-fonte restante
+        COPY . .
+
+        # Publica a aplicação, criando os arquivos prontos para execução
+        RUN dotnet publish -c Release -o out src/Presentation/MyApi.Api
+
+        # Estágio 2: Imagem Final (mais leve)
+        FROM mcr.microsoft.com/dotnet/aspnet:9.0
+        WORKDIR /app
+        COPY --from=build-env /app/out .
+        EXPOSE 8080
+        ENTRYPOINT ["dotnet", "MyApi.Api.dll"]
+        EOF
+
+    - name: 'Build and Push Docker Image'
+      run: |
+        docker build . -f ${{ env.DOCKERFILE_PATH }} -t ${{ env.ACR_NAME }}.azurecr.io/fintech-api:${{ github.sha }}
+        docker push ${{ env.ACR_NAME }}.azurecr.io/fintech-api:${{ github.sha }}
+
+    - name: 'Deploy to Azure Container App'
+      uses: azure/container-apps-deploy-action@v1
+      with:
+        containerAppName: ${{ env.CONTAINER_APP_NAME }}
+        resourceGroup: ${{ env.AZURE_RESOURCE_GROUP }}
+        imageToDeploy: ${{ env.ACR_NAME }}.azurecr.io/fintech-api:${{ github.sha }}
